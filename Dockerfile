@@ -6,6 +6,6 @@ COPY package*.json ./
 RUN npm ci
 
 COPY . .
-RUN npx tsc --noEmit && npm test
+RUN npx tsc --noEmit
 
 CMD ["npm", "test"]

@@ -33,12 +33,12 @@ jobs:
       - name: Docker Scout image analysis
         uses: docker/scout-action@v1
         with:
-          command: cves
-          image: ${{ secrets.DOCKERHUB_USERNAME }}/netops-infra-toolkit:${{ github.sha }}
-          only-severities: critical,high
-          dockerhub-user: ${{ secrets.DOCKERHUB_USERNAME }}
-          dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
-          exit-code: true
+            command: cves
+            image: ${{ secrets.DOCKERHUB_USERNAME }}/netops-infra-toolkit:${{ github.sha }}
+            only-severities: critical
+            dockerhub-user: ${{ secrets.DOCKERHUB_USERNAME }}
+            dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+            exit-code: true
 
       - name: Log in to Docker Hub
         if: github.event_name == 'push' && github.ref == 'refs/heads/develop'

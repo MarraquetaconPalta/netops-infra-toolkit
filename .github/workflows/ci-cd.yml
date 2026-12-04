@@ -11,6 +11,7 @@ on:
 permissions:
   contents: read
   security-events: write
+  pull-requests: write
 
 jobs:
   build-test-and-push:
@@ -38,6 +39,7 @@ jobs:
           only-severities: critical
           dockerhub-user: ${{ secrets.DOCKERHUB_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+          write-comment: false
           exit-code: true
 
       - name: Log in to Docker Hub

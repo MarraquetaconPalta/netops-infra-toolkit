@@ -1,20 +1,32 @@
-import { exec } from 'child_process';
+﻿import { execFile } from 'child_process';
+import path from 'path';
 
-/**
- * Ejecuta un respaldo del directorio de datos de un servidor.
- *
- * NOTA: esta función concatena directamente parámetros de entrada dentro
- * de un comando de shell. Un análisis de seguridad de código estático
- * (SAST) debiera marcar esto como una vulnerabilidad de inyección de
- * comandos (OS Command Injection).
- */
+const SERVER_NAME_REGEX = /^[a-zA-Z0-9._-]+$/;
+const BASE_DATA_DIR = path.resolve('/var/data');
+const ALLOWED_DEST_ROOT = path.resolve('/var/backups');
+
 export function runBackupScript(serverName: string, destinationPath: string): void {
-  const command = `tar -czf ${destinationPath}/${serverName}-backup.tar.gz /var/data/${serverName}`;
+  if (!SERVER_NAME_REGEX.test(serverName)) {
+    throw new Error(`Nombre de servidor inválido: ${serverName}`);
+  }
 
-  exec(command, (error, stdout, stderr) => {
+  const resolvedDestDir = path.resolve(destinationPath);
+  const relDest = path.relative(ALLOWED_DEST_ROOT, resolvedDestDir);
+  if (relDest.startsWith('..') || path.isAbsolute(relDest)) {
+    throw new Error(`Ruta de destino fuera del directorio permitido: ${destinationPath}`);
+  }
+
+  const sourceDir = path.join(BASE_DATA_DIR, serverName);
+  const archivePath = path.join(resolvedDestDir, `${serverName}-backup.tar.gz`);
+  const args = ['-czf', archivePath, sourceDir];
+
+  execFile('tar', args, (error, stdout, stderr) => {
     if (error) {
       console.error(`Error al respaldar ${serverName}: ${error.message}`);
       return;
+    }
+    if (stderr) {
+      console.error(stderr);
     }
     console.log(stdout);
   });

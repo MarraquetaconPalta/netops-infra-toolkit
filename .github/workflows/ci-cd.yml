@@ -1,9 +1,10 @@
-name: CI/CD Quality and Security Pipeline
+﻿name: CI/CD Quality and Security Pipeline
 
 on:
   push:
     branches:
       - develop
+      - main
   pull_request:
     branches:
       - main
@@ -14,7 +15,51 @@ permissions:
   pull-requests: write
 
 jobs:
-  build-test-and-push:
+  quality-and-security:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: SonarCloud Scan with Quality Gate
+        uses: SonarSource/sonarcloud-github-action@master
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: -Dsonar.qualitygate.wait=true
+
+      - name: Snyk Static & Dependency Analysis
+        uses: snyk/actions/node@master
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          args: --severity-threshold=high
+
+      - name: Initialize CodeQL (GitHub Advanced Security)
+        uses: github/codeql-action/init@v3
+        with:
+          languages: typescript, javascript
+
+      - name: Autobuild for CodeQL
+        uses: github/codeql-action/autobuild@v3
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+
+  build-and-unit-test:
+    needs: quality-and-security
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -42,54 +87,48 @@ jobs:
           write-comment: false
           exit-code: true
 
+  publish-and-acceptance:
+    needs: build-and-unit-test
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        run: docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/netops-infra-toolkit:${{ github.sha }} .
+
+      - name: Run acceptance test in container
+        run: |
+          docker run --rm --entrypoint npx ${{ secrets.DOCKERHUB_USERNAME }}/netops-infra-toolkit:${{ github.sha }} tsc --noEmit
+          docker run --rm ${{ secrets.DOCKERHUB_USERNAME }}/netops-infra-toolkit:${{ github.sha }}
+
       - name: Log in to Docker Hub
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Push Docker image to Docker Hub
-        if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
         run: docker push ${{ secrets.DOCKERHUB_USERNAME }}/netops-infra-toolkit:${{ github.sha }}
 
-  code-quality-and-security:
+  deploy-production:
+    needs: publish-and-acceptance
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
+    environment: production
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
         with:
-          fetch-depth: 0
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: SonarCloud Scan
-        uses: SonarSource/sonarcloud-github-action@master
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-
-      - name: Snyk Static & Dependency Analysis
-        uses: snyk/actions/node@master
-        env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-        with:
-          args: --severity-threshold=high
-
-      - name: Initialize CodeQL (GitHub Advanced Security)
-        uses: github/codeql-action/init@v3
-        with:
-          languages: typescript, javascript
-
-      - name: Autobuild for CodeQL
-        uses: github/codeql-action/autobuild@v3
-
-      - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v3
+      - name: Simulate production deployment
+        run: |
+          docker pull ${{ secrets.DOCKERHUB_USERNAME }}/netops-infra-toolkit:${{ github.sha }}
+          docker run --rm --name netops-prod-smoke ${{ secrets.DOCKERHUB_USERNAME }}/netops-infra-toolkit:${{ github.sha }}
+          echo "Despliegue simulado en entorno production completado para ${{ github.sha }}"
